@@ -23,15 +23,22 @@ body {
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   background: var(--tapete);
   color: var(--texto);
-  /* Respeta el "notch" del móvil */
-  padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
+  /* Margen extra por si el móvil aún dibuja bajo las barras del sistema
+     (env(...) es el alto de esas barras; si no hay, vale 0) */
+  padding:
+    env(safe-area-inset-top, 0px)
+    env(safe-area-inset-right, 0px)
+    env(safe-area-inset-bottom, 0px)
+    env(safe-area-inset-left, 0px);
   -webkit-tap-highlight-color: transparent;
 }
 
 main {
   max-width: 560px;
   margin: 0 auto;
-  padding: 16px;
+  /* abajo dejamos más aire para que los últimos botones
+     no queden pegados a la barra de gestos del móvil */
+  padding: 16px 16px 48px;
 }
 
 h1 { color: #fff; font-size: 1.8rem; margin: 8px 0 16px; }

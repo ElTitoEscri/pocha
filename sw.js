@@ -3,7 +3,7 @@
    Si cambias el código, sube el número de versión (v2, v3...)
    para que el móvil descargue la versión nueva. */
 
-const CACHE = 'pocha-v5';
+const CACHE = 'pocha-v6';
 const ARCHIVOS = [
   './',
   './index.html',

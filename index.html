@@ -2,8 +2,11 @@
 <html lang="es">
 <head>
   <meta charset="UTF-8">
-  <!-- Hace que la web se vea bien en el móvil (sin zoom raro) -->
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <!-- Hace que la web se vea bien en el móvil (sin zoom raro).
+       OJO: no ponemos "viewport-fit=cover", porque hace que la app se
+       dibuje DEBAJO de la barra de estado y de la barra de navegación
+       (en Samsung con Android 15 tapaba el contenido arriba y abajo). -->
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0f5132">
   <title>Pocha</title>
 
