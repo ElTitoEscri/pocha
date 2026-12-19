@@ -176,6 +176,25 @@ function calcularPuntos(apuesta, bazas, config) {
   return -config.fallo * Math.abs(apuesta - bazas);
 }
 
+// Puntos de TODOS los jugadores en una ronda.
+// Regla de casa: si solo acierta UN jugador, sus puntos de esa
+// ronda se multiplican por 2 (ej.: pide 0 y acierta -> +10 -> +20).
+// Devuelve { puntos: [...], doble: índice del que dobla o null }
+function calcularPuntosRonda(apuestas, bazas, config) {
+  const puntos = apuestas.map((a, i) => calcularPuntos(a, bazas[i], config));
+
+  const acertantes = apuestas
+    .map((a, i) => (a === bazas[i] ? i : -1))
+    .filter(i => i >= 0);
+
+  let doble = null;
+  if (config.dobleSiUnico && acertantes.length === 1) {
+    doble = acertantes[0];
+    puntos[doble] *= 2;
+  }
+  return { puntos, doble };
+}
+
 // Orden en el que se habla en una ronda: empieza el de la
 // izquierda del que reparte y el que reparte habla el último.
 function ordenDeJuego(numJugadores, repartidor) {
@@ -245,6 +264,7 @@ let estado = {
     fallo: 5,
     tipoSecuencia: 'familia',
     reglaRepartidor: false,  // en casa se pide lo que se quiera
+    dobleSiUnico: true,      // si solo acierta uno, x2
     tamanoBaraja: null   // null = la más grande posible
   }
 };
@@ -430,6 +450,10 @@ function pintarNueva() {
         <input type="checkbox" id="regla" ${b.reglaRepartidor ? 'checked' : ''}>
         El que reparte no puede hacer que las apuestas sumen el nº de cartas
       </label>
+      <label class="check">
+        <input type="checkbox" id="doble" ${b.dobleSiUnico ? 'checked' : ''}>
+        Si solo acierta un jugador, sus puntos de la ronda valen ×2
+      </label>
     </div>
 
     <button class="btn-principal" id="btn-empezar" ${n < 2 ? 'disabled' : ''}>
@@ -478,6 +502,7 @@ function pintarNueva() {
   const selTamano = document.getElementById('tamano');
   if (selTamano) selTamano.onchange = e => { b.tamanoBaraja = Number(e.target.value); pintar(); };
   document.getElementById('regla').onchange = e => { b.reglaRepartidor = e.target.checked; };
+  document.getElementById('doble').onchange = e => { b.dobleSiUnico = e.target.checked; };
 
   document.getElementById('btn-volver').onclick = () => ir('inicio');
   document.getElementById('btn-empezar').onclick = () => {
@@ -490,7 +515,8 @@ function pintarNueva() {
         acierto: b.acierto,
         porBaza: b.porBaza,
         fallo: b.fallo,
-        reglaRepartidor: b.reglaRepartidor
+        reglaRepartidor: b.reglaRepartidor,
+        dobleSiUnico: b.dobleSiUnico
       },
       baraja: configurarBaraja(b.jugadores.length, b.tamanoBaraja),
       secuencia: secuenciaCartas(b.jugadores.length, b.tipoSecuencia, b.tamanoBaraja),
@@ -686,7 +712,7 @@ function pintarJuego() {
         repartidor: r.repartidor,
         apuestas: [...r.apuestas],
         bazas: [...r.bazas],
-        puntos: r.apuestas.map((a, i) => calcularPuntos(a, r.bazas[i], partida.config))
+        ...calcularPuntosRonda(r.apuestas, r.bazas, partida.config)  // añade "puntos" y "doble"
       });
       partida.rondaActual = nuevaRonda(partida);
       if (!partida.rondaActual) {
@@ -704,6 +730,7 @@ function pintarJuego() {
     const ultima = partida.rondas.pop();
     partida.rondaActual = { ...ultima, fase: 'bazas' };
     delete partida.rondaActual.puntos;
+    delete partida.rondaActual.doble;
     guardarPartida(partida);
     pintar();
   };
@@ -741,13 +768,13 @@ function tablaMarcador(partida) {
               <td class="ronda">R${k + 1}${r.subasta ? ' 🔨' : ''}<span class="sub">${r.cartas} c.</span></td>
               ${r.puntos.map((p, i) => `
                 <td class="${p >= 0 ? 'bien' : 'mal'}">${conSigno(p)}
-                  <span class="sub">${r.apuestas[i]}/${r.bazas[i]}${r.subasta && i === r.ganadorSubasta ? ' 🔨' : ''}</span></td>`).join('')}
+                  <span class="sub">${r.apuestas[i]}/${r.bazas[i]}${r.subasta && i === r.ganadorSubasta ? ' 🔨' : ''}${r.doble === i ? ' <strong class="x2">×2</strong>' : ''}</span></td>`).join('')}
             </tr>`).join('')}
         </tbody>
         <tfoot><tr><td></td>${t.map(x => `<td>${x}</td>`).join('')}</tr></tfoot>
       </table>
     </div>
-    <p class="suave">Debajo de cada número: pidió / hizo. 🔨 = subasta (y quién la ganó).</p>`;
+    <p class="suave">Debajo de cada número: pidió / hizo. 🔨 = subasta (y quién la ganó). ×2 = único en acertar.</p>`;
 }
 
 
@@ -765,6 +792,7 @@ function calcularEstadisticas(partida) {
       jugadas.push({
         nombre, ronda: k + 1, cartas: r.cartas,
         subasta: !!r.subasta && r.ganadorSubasta === i,
+        doble: r.doble === i,
         palo: r.palo,
         apuesta: r.apuestas[i], bazas: r.bazas[i], puntos: r.puntos[i]
       });
@@ -811,7 +839,8 @@ function pintarResumen() {
       `${esc(j.nombre)} en la ronda ${j.ronda} (${j.cartas} carta${j.cartas > 1 ? 's' : ''}): ` +
       (j.subasta
         ? `ganó la subasta con ${j.apuesta}${j.palo ? ` a ${j.palo.toLowerCase()}` : ''} e hizo ${j.bazas}`
-        : `pidió ${j.apuesta} e hizo ${j.bazas}`);
+        : `pidió ${j.apuesta} e hizo ${j.bazas}`) +
+      (j.doble ? ' · único en acertar (×2)' : '');
 
     htmlJugadas = `
       ${s.mejores.map((j, k) => `
@@ -901,6 +930,7 @@ function pintarResumen() {
       porBaza: partida.config.porBaza,
       fallo: partida.config.fallo,
       reglaRepartidor: partida.config.reglaRepartidor,
+      dobleSiUnico: !!partida.config.dobleSiUnico,
       tamanoBaraja: partida.baraja ? partida.baraja.total : null
     };
     ir('nueva');

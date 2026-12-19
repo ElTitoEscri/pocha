@@ -128,6 +128,7 @@ th, td { padding: 6px 4px; text-align: center; border-bottom: 1px solid var(--bo
 th { font-size: .8rem; color: var(--suave); }
 tfoot td { font-weight: 800; font-size: 1.05rem; border-top: 2px solid var(--texto); }
 td.ronda { color: var(--suave); text-align: left; }
+.x2 { color: var(--oro); }
 .sub { display: block; font-size: .7rem; color: var(--suave); font-weight: 400; }
 
 /* ---------- Clasificación / resumen ---------- */
