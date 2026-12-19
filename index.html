@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <!-- Hace que la web se vea bien en el móvil (sin zoom raro) -->
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0f5132">
+  <title>Pocha</title>
+
+  <!-- Esto es lo que convierte la web en "app instalable" (PWA) -->
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon-192.png">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Pocha">
+
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <!-- Toda la app se dibuja dentro de este div desde app.js -->
+  <main id="app"></main>
+
+  <script src="app.js"></script>
+</body>
+</html>
