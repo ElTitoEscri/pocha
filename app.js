@@ -314,15 +314,51 @@ let estado = {
     reglaRepartidor: false,  // en casa se pide lo que se quiera
     dobleSiUnico: true,      // si solo acierta uno, x2
     tamanoBaraja: null   // null = la más grande posible
-  }
+  },
+  // categorías de estadísticas desplegadas (por título)
+  categoriasAbiertas: new Set()
 };
 
-function ir(pantalla, partidaId = estado.partidaId) {
+/* ----- Navegación y botón "atrás" del móvil -----
+   Usamos el historial del navegador (history). Cada vez que vamos a
+   una pantalla nueva, la "apilamos" con pushState. Cuando se pulsa
+   atrás, el navegador saca la última y nos avisa con "popstate":
+   entonces pintamos la pantalla que queda arriba.
+
+   "profundidad" = cuántas pantallas hay apiladas encima del inicio.
+   En el inicio vale 0, y ahí el botón atrás sí sale de la app. */
+let profundidad = 0;
+
+// reemplazar = true -> cambia la pantalla actual sin apilar una nueva
+// (p. ej. al empezar partida, para que "atrás" no vuelva al formulario)
+function ir(pantalla, partidaId = estado.partidaId, reemplazar = false) {
+  // Ir al inicio = deshacer todo el historial de la app de golpe,
+  // así desde el inicio "atrás" sale de la app y no da vueltas.
+  if (pantalla === 'inicio' && profundidad > 0 && !reemplazar) {
+    history.go(-profundidad);   // el popstate de abajo pintará el inicio
+    return;
+  }
+
+  if (!reemplazar) profundidad++;
+  const datos = { pantalla, partidaId, profundidad };
+  if (reemplazar) history.replaceState(datos, '');
+  else history.pushState(datos, '');
+
   estado.pantalla = pantalla;
   estado.partidaId = partidaId;
   pintar();
   window.scrollTo(0, 0);
 }
+
+// Se ha pulsado "atrás" (o "adelante")
+window.addEventListener('popstate', e => {
+  const datos = e.state || { pantalla: 'inicio', partidaId: null, profundidad: 0 };
+  estado.pantalla = datos.pantalla;
+  estado.partidaId = datos.partidaId;
+  profundidad = datos.profundidad;
+  pintar();
+  window.scrollTo(0, 0);
+});
 
 function pintar() {
   if (estado.pantalla === 'inicio') pintarInicio();
@@ -629,7 +665,7 @@ function pintarNueva() {
     guardarPartida(partida);
     recordarJugadores(partida.jugadores);   // para la próxima semana
     estado.editarHabituales = false;
-    ir('juego', partida.id);
+    ir('juego', partida.id, true);
   };
 }
 
@@ -640,7 +676,7 @@ function pintarNueva() {
 
 function pintarJuego() {
   const partida = buscarPartida(estado.partidaId);
-  if (!partida) return ir('inicio');
+  if (!partida) return ir('inicio', null, true);
 
   const r = partida.rondaActual;
   const jug = partida.jugadores;
@@ -825,7 +861,7 @@ function pintarJuego() {
       if (!partida.rondaActual) {
         partida.terminada = true;
         guardarPartida(partida);
-        return ir('resumen');
+        return ir('resumen', partida.id, true);
       }
     }
     guardarPartida(partida);
@@ -847,7 +883,7 @@ function pintarJuego() {
     partida.terminada = true;
     partida.rondaActual = null;
     guardarPartida(partida);
-    ir('resumen');
+    ir('resumen', partida.id, true);
   };
 }
 
@@ -928,7 +964,7 @@ function calcularEstadisticas(partida) {
 
 function pintarResumen() {
   const partida = buscarPartida(estado.partidaId);
-  if (!partida) return ir('inicio');
+  if (!partida) return ir('inicio', null, true);
 
   const t = totales(partida);
   const nRondas = partida.rondas.length;
@@ -1024,7 +1060,7 @@ function pintarResumen() {
     partida.terminada = false;
     partida.rondaActual = nuevaRonda(partida);
     guardarPartida(partida);
-    ir('juego');
+    ir('juego', partida.id, true);
   };
 
   // Mismos jugadores y reglas; reparte el siguiente
@@ -1164,22 +1200,36 @@ function pintarEstadisticas() {
   const fichas = estadisticasGlobales(partidas);
   const medallas = ['🥇', '🥈', '🥉'];
 
-  // Top 3 de cada categoría
+  // Cada categoría: el podio (top 3) siempre a la vista y, al tocarla,
+  // se despliega el resto. Usamos <details>, que es un desplegable
+  // nativo de HTML. Metemos todo dentro de <summary> (así se puede tocar
+  // en cualquier sitio y "Ver menos" queda al final) y el resto se
+  // oculta con CSS mientras está cerrado.
+  const filaRanking = (cat, f, k) => `
+    <div class="fila-top">
+      <span>${medallas[k] || `<span class="puesto-num">${k + 1}º</span>`} ${esc(f.nombre)}</span>
+      <span class="suave">${cat.texto(f)}</span>
+    </div>`;
+
   const htmlCategorias = CATEGORIAS.map(cat => {
-    const top = fichas
+    const ranking = fichas
       .filter(f => (cat.cuenta ? cat.cuenta(f) : true))
-      .sort((a, b) => cat.valor(b) - cat.valor(a))
-      .slice(0, 3);
-    if (!top.length) return '';
+      .sort((a, b) => cat.valor(b) - cat.valor(a));
+    if (!ranking.length) return '';
+
+    const podio = ranking.slice(0, 3);
+    const resto = ranking.slice(3);
+    const abierta = estado.categoriasAbiertas.has(cat.titulo);
+
     return `
-      <div class="jugada">
-        <strong>${cat.emoji} ${cat.titulo}</strong>
-        ${top.map((f, k) => `
-          <div class="fila-top">
-            <span>${medallas[k]} ${esc(f.nombre)}</span>
-            <span class="suave">${cat.texto(f)}</span>
-          </div>`).join('')}
-      </div>`;
+      <details class="jugada categoria" data-categoria="${esc(cat.titulo)}" ${abierta ? 'open' : ''}>
+        <summary>
+          <strong>${cat.emoji} ${cat.titulo}</strong>
+          ${podio.map((f, k) => filaRanking(cat, f, k)).join('')}
+          <div class="resto">${resto.map((f, k) => filaRanking(cat, f, k + 3)).join('')}</div>
+          ${resto.length ? `<span class="ver-mas">${abierta ? 'Ver menos ▴' : `Ver todos (${ranking.length}) ▾`}</span>` : ''}
+        </summary>
+      </details>`;
   }).join('');
 
   // Ficha de cada jugador
@@ -1264,6 +1314,21 @@ function pintarEstadisticas() {
 
   app.querySelectorAll('[data-abrir]').forEach(el => {
     el.onclick = () => ir('resumen', el.dataset.abrir);
+  });
+
+  // Recordamos qué categorías están abiertas, para que no se cierren
+  // solas si la pantalla se repinta (p. ej. al llegar datos de la nube)
+  app.querySelectorAll('[data-categoria]').forEach(el => {
+    el.ontoggle = () => {
+      const titulo = el.dataset.categoria;
+      if (el.open) estado.categoriasAbiertas.add(titulo);
+      else estado.categoriasAbiertas.delete(titulo);
+      const verMas = el.querySelector('.ver-mas');
+      if (verMas) {
+        const total = el.querySelectorAll('.fila-top').length;
+        verMas.textContent = el.open ? 'Ver menos ▴' : `Ver todos (${total}) ▾`;
+      }
+    };
   });
 
   document.getElementById('btn-exportar').onclick = exportarCopia;
@@ -1457,6 +1522,14 @@ window.pochaNubeCambio = () => {
    5. ARRANQUE
    ============================================================ */
 
+// Si la app se recarga, el navegador recuerda en qué pantalla estábamos
+if (history.state && history.state.pantalla) {
+  estado.pantalla = history.state.pantalla;
+  estado.partidaId = history.state.partidaId;
+  profundidad = history.state.profundidad || 0;
+} else {
+  history.replaceState({ pantalla: 'inicio', partidaId: null, profundidad: 0 }, '');
+}
 pintar();
 
 // Registra el "service worker" para que la app funcione sin internet

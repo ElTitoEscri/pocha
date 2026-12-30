@@ -212,3 +212,10 @@ td.ronda { color: var(--suave); text-align: left; }
 .total { font-weight: 800; font-size: 1.2rem; }
 .jugada { padding: 10px 0; border-bottom: 1px solid var(--borde); }
 .jugada:last-child { border-bottom: none; }
+
+/* Categorías de estadísticas desplegables */
+.categoria summary { cursor: pointer; list-style: none; display: block; }
+.categoria summary::-webkit-details-marker { display: none; }
+.ver-mas { display: block; margin-top: 6px; font-size: .85rem; color: var(--bien); font-weight: 600; }
+.puesto-num { display: inline-block; min-width: 1.4em; color: var(--suave); font-size: .9rem; }
+.categoria:not([open]) .resto { display: none; }
