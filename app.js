@@ -657,6 +657,10 @@ function pintarJuego() {
     </div>
   `;
 
+  // El marcador empieza mostrando las últimas rondas (las más recientes)
+  const marcador = app.querySelector('.marcador-scroll');
+  if (marcador) marcador.scrollTop = marcador.scrollHeight;
+
   // ----- Eventos -----
   document.getElementById('btn-inicio').onclick = () => ir('inicio');
 

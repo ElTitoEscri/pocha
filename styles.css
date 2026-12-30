@@ -140,7 +140,42 @@ label { display: block; font-size: .9rem; color: var(--suave); margin: 10px 0 4p
 .error { background: #fee2e2; color: var(--mal); }
 
 /* ---------- Marcador ---------- */
-.marcador-scroll { overflow-x: auto; }
+/* El marcador tiene su propio scroll (como una hoja de Excel):
+   así la fila de nombres y la de totales pueden quedarse fijas.
+   "position: sticky" pega un elemento al borde de su caja de scroll. */
+.marcador-scroll {
+  overflow: auto;
+  max-height: 60vh;          /* como mucho, el 60% del alto de la pantalla */
+  border: 1px solid var(--borde);
+  border-radius: 10px;
+}
+.marcador-scroll thead th {
+  position: sticky;
+  top: 0;                    /* nombres pegados arriba */
+  background: #fff;
+  color: var(--texto);
+  font-size: .85rem;
+  z-index: 2;
+  box-shadow: 0 1px 0 var(--borde);
+}
+.marcador-scroll tfoot td {
+  position: sticky;
+  bottom: 0;                 /* totales pegados abajo */
+  background: #fff;
+  z-index: 2;
+}
+/* Con muchos jugadores también hay scroll a los lados:
+   la columna de la ronda (R1, R2...) se queda fija a la izquierda */
+.marcador-scroll td.ronda,
+.marcador-scroll th:first-child,
+.marcador-scroll tfoot td:first-child {
+  position: sticky;
+  left: 0;
+  background: #fff;
+  z-index: 1;
+}
+.marcador-scroll th:first-child,
+.marcador-scroll tfoot td:first-child { z-index: 3; }
 table { border-collapse: collapse; width: 100%; font-size: .9rem; }
 th, td { padding: 6px 4px; text-align: center; border-bottom: 1px solid var(--borde); white-space: nowrap; }
 th { font-size: .8rem; color: var(--suave); }
