@@ -133,6 +133,28 @@ label { display: block; font-size: .9rem; color: var(--suave); margin: 10px 0 4p
 .chip { background: #f3f4f6; color: var(--texto); padding: 10px 14px; border-radius: 999px; font-weight: 600; }
 .chip.activo { background: var(--oro); }
 
+/* Nube */
+.btn-nube { width: 100%; margin-top: 10px; background: rgba(255,255,255,.12); color: #fff; }
+.codigo-grupo {
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-size: 1.25rem; font-weight: 700; text-align: center;
+  background: #f3f4f6; border-radius: 10px; padding: 14px; letter-spacing: .5px;
+  user-select: all; word-break: break-all;
+}
+
+/* Habituales en modo "Editar": tocar los quita */
+.chip-borrar { background: #fee2e2; color: var(--mal); }
+
+/* Estadísticas */
+.fila-top { display: flex; justify-content: space-between; gap: 8px; padding: 4px 0 0; }
+.ficha { border-bottom: 1px solid var(--borde); padding: 10px 0; }
+.ficha:last-of-type { border-bottom: none; }
+.ficha summary { cursor: pointer; display: flex; justify-content: space-between; gap: 8px; list-style: none; }
+.ficha summary::-webkit-details-marker { display: none; }
+.ficha summary::after { content: '▾'; color: var(--suave); }
+.ficha[open] summary::after { content: '▴'; }
+.ficha .lista li { font-size: .92rem; padding: 6px 0; }
+
 /* La ronda de subasta se distingue con un borde dorado */
 .tarjeta-subasta { border: 3px solid var(--oro); }
 

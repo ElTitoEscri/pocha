@@ -24,5 +24,8 @@
   <main id="app"></main>
 
   <script src="app.js"></script>
+  <!-- Sincronización con Firebase. Es un "módulo" y se ejecuta después de app.js.
+       Si falla (p. ej. sin internet), la app sigue funcionando en local. -->
+  <script type="module" src="nube.js"></script>
 </body>
 </html>

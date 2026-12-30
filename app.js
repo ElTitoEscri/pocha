@@ -37,14 +37,62 @@ function guardarPartida(partida) {
   if (i >= 0) partidas[i] = partida;
   else partidas.unshift(partida); // las nuevas, arriba
   guardarPartidas(partidas);
+  window.nube?.subirPartida(partida);   // si hay grupo en la nube, se sube
 }
 
 function borrarPartida(id) {
   guardarPartidas(cargarPartidas().filter(p => p.id !== id));
+  window.nube?.borrarPartida(id);
 }
 
 function buscarPartida(id) {
   return cargarPartidas().find(p => p.id === id);
+}
+
+// ----- Jugadores habituales -----
+// Lista de nombres que ya han jugado, para añadirlos con un toque.
+// El más reciente va primero.
+const CLAVE_JUGADORES = 'pocha.jugadores.v1';
+
+// Para comparar nombres sin que importen mayúsculas ni espacios:
+// "maría ", "María" y "MARÍA" son la misma persona.
+function claveNombre(nombre) {
+  return nombre.trim().toLocaleLowerCase('es');
+}
+
+function cargarHabituales() {
+  try {
+    const guardados = JSON.parse(localStorage.getItem(CLAVE_JUGADORES));
+    if (guardados) return guardados;
+  } catch { /* si está roto, lo reconstruimos abajo */ }
+
+  // Primera vez: sacamos los nombres de las partidas que ya existen
+  const nombres = [];
+  for (const p of cargarPartidas()) nombres.push(...p.jugadores);
+  return quitarRepetidos(nombres);
+}
+
+function quitarRepetidos(nombres) {
+  const vistos = new Set();
+  return nombres.filter(n => {
+    const k = claveNombre(n);
+    if (vistos.has(k)) return false;
+    vistos.add(k);
+    return true;
+  });
+}
+
+// Pone los nombres de esta partida al principio de la lista
+function recordarJugadores(nombres) {
+  const lista = quitarRepetidos([...nombres, ...cargarHabituales()]);
+  localStorage.setItem(CLAVE_JUGADORES, JSON.stringify(lista));
+  window.nube?.subirJugadores(lista);
+}
+
+function olvidarJugador(nombre) {
+  const lista = cargarHabituales().filter(n => claveNombre(n) !== claveNombre(nombre));
+  localStorage.setItem(CLAVE_JUGADORES, JSON.stringify(lista));
+  window.nube?.subirJugadores(lista);
 }
 
 
@@ -281,6 +329,8 @@ function pintar() {
   else if (estado.pantalla === 'nueva') pintarNueva();
   else if (estado.pantalla === 'juego') pintarJuego();
   else if (estado.pantalla === 'resumen') pintarResumen();
+  else if (estado.pantalla === 'estadisticas') pintarEstadisticas();
+  else if (estado.pantalla === 'nube') pintarNube();
 }
 
 // Evita que un nombre como "<b>Ana" rompa el HTML
@@ -327,6 +377,8 @@ function pintarInicio() {
   app.innerHTML = `
     <h1>🃏 Pocha</h1>
     <button class="btn-principal" id="btn-nueva">Nueva partida</button>
+    <button class="btn-secundario" id="btn-stats" style="width:100%;margin-top:10px">📊 Estadísticas e histórico</button>
+    <button class="btn-nube" id="btn-nube">${textoEstadoNube()}</button>
     <div style="height:14px"></div>
 
     ${enCurso.length ? `
@@ -345,6 +397,8 @@ function pintarInicio() {
   `;
 
   document.getElementById('btn-nueva').onclick = () => ir('nueva');
+  document.getElementById('btn-stats').onclick = () => ir('estadisticas');
+  document.getElementById('btn-nube').onclick = () => ir('nube');
 
   app.querySelectorAll('[data-abrir]').forEach(el => {
     el.onclick = () => {
@@ -381,6 +435,10 @@ function pintarNueva() {
   const baraja = n >= 2 ? configurarBaraja(n, b.tamanoBaraja) : null;
   const rondas = n >= 2 ? secuenciaCartas(n, b.tipoSecuencia, b.tamanoBaraja).length : 0;
 
+  // Habituales que aún no están en esta partida
+  const yaEstan = new Set(b.jugadores.map(claveNombre));
+  const habituales = cargarHabituales().filter(nombre => !yaEstan.has(claveNombre(nombre)));
+
   app.innerHTML = `
     <div class="cabecera">
       <h1>Nueva partida</h1>
@@ -394,6 +452,18 @@ function pintarNueva() {
         <input type="text" id="nombre" placeholder="Nombre" maxlength="20" autocomplete="off">
         <button class="btn-secundario" id="btn-anadir">Añadir</button>
       </div>
+      ${habituales.length ? `
+        <div class="cabecera" style="margin-top:12px">
+          <span class="suave">Habituales (toca para añadir):</span>
+          <button class="btn-texto" id="btn-editar-hab" style="color:var(--suave)">
+            ${estado.editarHabituales ? 'Hecho' : 'Editar'}</button>
+        </div>
+        <div class="chips">
+          ${habituales.map(nombre => `
+            <button class="chip ${estado.editarHabituales ? 'chip-borrar' : ''}" data-habitual="${esc(nombre)}">
+              ${estado.editarHabituales ? '✕ ' : '+ '}${esc(nombre)}</button>`).join('')}
+        </div>` : ''}
+
       <ul class="lista" style="margin-top:8px">
         ${b.jugadores.map((nombre, i) => `
           <li>
@@ -461,17 +531,48 @@ function pintarNueva() {
     </button>
   `;
 
+  // Añade un nombre a la partida (desde el cuadro de texto o desde un habitual)
+  const meterJugador = nombre => {
+    nombre = nombre.trim();
+    if (!nombre) return false;
+    if (b.jugadores.length >= 8) { alert('Máximo 8 jugadores.'); return false; }
+    // Nombres repetidos no: las estadísticas se agrupan por nombre
+    if (b.jugadores.some(j => claveNombre(j) === claveNombre(nombre))) {
+      alert(`${nombre} ya está en la partida.`);
+      return false;
+    }
+    b.jugadores.push(nombre);
+    return true;
+  };
+
   const input = document.getElementById('nombre');
   const anadir = () => {
-    const nombre = input.value.trim();
-    if (!nombre) return;
-    if (b.jugadores.length >= 8) { alert('Máximo 8 jugadores.'); return; }
-    b.jugadores.push(nombre);
+    if (!meterJugador(input.value)) return;
     pintar();
     document.getElementById('nombre').focus();
   };
   document.getElementById('btn-anadir').onclick = anadir;
   input.onkeydown = e => { if (e.key === 'Enter') anadir(); };
+
+  // Habituales: tocar = añadir; en modo "Editar", tocar = olvidar
+  app.querySelectorAll('[data-habitual]').forEach(el => {
+    el.onclick = () => {
+      const nombre = el.dataset.habitual;
+      if (estado.editarHabituales) {
+        if (confirm(`¿Quitar a ${nombre} de los habituales? Sus partidas y estadísticas se mantienen.`)) {
+          olvidarJugador(nombre);
+        }
+      } else {
+        meterJugador(nombre);
+      }
+      pintar();
+    };
+  });
+  const btnEditarHab = document.getElementById('btn-editar-hab');
+  if (btnEditarHab) btnEditarHab.onclick = () => {
+    estado.editarHabituales = !estado.editarHabituales;
+    pintar();
+  };
 
   app.querySelectorAll('[data-quitar]').forEach(el => {
     el.onclick = () => {
@@ -526,6 +627,8 @@ function pintarNueva() {
     };
     partida.rondaActual = nuevaRonda(partida);
     guardarPartida(partida);
+    recordarJugadores(partida.jugadores);   // para la próxima semana
+    estado.editarHabituales = false;
     ir('juego', partida.id);
   };
 }
@@ -940,6 +1043,414 @@ function pintarResumen() {
     ir('nueva');
   };
 }
+
+
+/* ============================================================
+   4e. ESTADÍSTICAS GLOBALES (todas las partidas terminadas)
+   ------------------------------------------------------------
+   Recorremos cada partida, cada jugador y cada ronda, y vamos
+   sumando en una "ficha" por persona. Las personas se agrupan
+   por nombre (sin importar mayúsculas).
+   ============================================================ */
+
+function estadisticasGlobales(partidas) {
+  const fichas = {}; // claveNombre -> ficha
+
+  const ficha = nombre => {
+    const k = claveNombre(nombre);
+    if (!fichas[k]) {
+      fichas[k] = {
+        nombre,
+        partidas: 0, victorias: 0, podios: 0, ultimos: 0,
+        puntos: 0, mejorPartida: -Infinity,
+        rondas: 0, aciertos: 0, mejorRacha: 0,
+        mejorRonda: -Infinity, peorRonda: Infinity, batacazos: 0,
+        dobles: 0, subastas: 0, subastasCumplidas: 0,
+        cerosPedidos: 0, cerosAcertados: 0
+      };
+    }
+    return fichas[k];
+  };
+
+  for (const p of partidas) {
+    if (!p.terminada || !p.rondas.length) continue;
+    const t = totales(p);
+    const max = Math.max(...t);
+    const min = Math.min(...t);
+
+    p.jugadores.forEach((nombre, i) => {
+      const f = ficha(nombre);
+      f.partidas++;
+      if (t[i] === max) f.victorias++;                       // empates: ganan todos
+      const puesto = 1 + t.filter(x => x > t[i]).length;
+      if (puesto <= 3) f.podios++;
+      if (t[i] === min && min !== max) f.ultimos++;
+      f.puntos += t[i];
+      f.mejorPartida = Math.max(f.mejorPartida, t[i]);
+
+      let racha = 0;
+      for (const r of p.rondas) {
+        const acierto = r.apuestas[i] === r.bazas[i];
+        f.rondas++;
+        if (acierto) { f.aciertos++; racha++; f.mejorRacha = Math.max(f.mejorRacha, racha); }
+        else racha = 0;
+
+        f.mejorRonda = Math.max(f.mejorRonda, r.puntos[i]);
+        f.peorRonda = Math.min(f.peorRonda, r.puntos[i]);
+        if (r.puntos[i] < 0) f.batacazos++;
+        if (r.doble === i) f.dobles++;
+        if (r.subasta && r.ganadorSubasta === i) {
+          f.subastas++;
+          if (acierto) f.subastasCumplidas++;
+        }
+        if (r.apuestas[i] === 0) {
+          f.cerosPedidos++;
+          if (acierto) f.cerosAcertados++;
+        }
+      }
+    });
+  }
+
+  // Datos calculados a partir de los anteriores
+  const lista = Object.values(fichas).map(f => ({
+    ...f,
+    pctVictorias: f.partidas ? f.victorias / f.partidas : 0,
+    mediaPuntos: f.partidas ? f.puntos / f.partidas : 0,
+    pctAciertos: f.rondas ? f.aciertos / f.rondas : 0
+  }));
+
+  // Orden general: más victorias, y si empatan, mejor media
+  lista.sort((a, b) => b.victorias - a.victorias || b.mediaPuntos - a.mediaPuntos);
+  return lista;
+}
+
+const pct = x => `${Math.round(x * 100)}%`;
+const redondear = x => Math.round(x * 10) / 10;
+
+// Las categorías de "¿Quién es el mejor en...?"
+// valor: número por el que se ordena; texto: cómo se enseña;
+// cuenta: si es false, ese jugador no entra en esa categoría
+const CATEGORIAS = [
+  { emoji: '👑', titulo: 'Más victorias',
+    valor: f => f.victorias, texto: f => `${f.victorias} de ${f.partidas}` },
+  { emoji: '📈', titulo: 'Más puntos por partida',
+    valor: f => f.mediaPuntos, texto: f => `${redondear(f.mediaPuntos)} de media` },
+  { emoji: '🎯', titulo: 'Más puntería',
+    valor: f => f.pctAciertos, texto: f => `${pct(f.pctAciertos)} de rondas acertadas` },
+  { emoji: '🔨', titulo: 'Rey de la subasta',
+    valor: f => f.subastasCumplidas, texto: f => `${f.subastasCumplidas} cumplidas de ${f.subastas} ganadas`,
+    cuenta: f => f.subastas > 0 },
+  { emoji: '✨', titulo: 'Más ×2 (único en acertar)',
+    valor: f => f.dobles, texto: f => `${f.dobles} veces`, cuenta: f => f.dobles > 0 },
+  { emoji: '🔥', titulo: 'Mejor racha de aciertos',
+    valor: f => f.mejorRacha, texto: f => `${f.mejorRacha} seguidos` },
+  { emoji: '💰', titulo: 'Mejor partida',
+    valor: f => f.mejorPartida, texto: f => `${f.mejorPartida} puntos` },
+  { emoji: '⚡', titulo: 'Mejor ronda',
+    valor: f => f.mejorRonda, texto: f => `${conSigno(f.mejorRonda)} en una ronda` },
+  { emoji: '🛡️', titulo: 'Experto en pedir 0',
+    valor: f => f.cerosPedidos ? f.cerosAcertados / f.cerosPedidos : 0,
+    texto: f => `${f.cerosAcertados} de ${f.cerosPedidos} (${pct(f.cerosAcertados / f.cerosPedidos)})`,
+    cuenta: f => f.cerosPedidos > 0 },
+  { emoji: '💥', titulo: 'Más batacazos (rondas en negativo)',
+    valor: f => f.batacazos, texto: f => `${f.batacazos} rondas`, cuenta: f => f.batacazos > 0 },
+  { emoji: '🐌', titulo: 'Más veces último',
+    valor: f => f.ultimos, texto: f => `${f.ultimos} partidas`, cuenta: f => f.ultimos > 0 }
+];
+
+function pintarEstadisticas() {
+  const partidas = cargarPartidas();
+  const terminadas = partidas.filter(p => p.terminada && p.rondas.length);
+  const fichas = estadisticasGlobales(partidas);
+  const medallas = ['🥇', '🥈', '🥉'];
+
+  // Top 3 de cada categoría
+  const htmlCategorias = CATEGORIAS.map(cat => {
+    const top = fichas
+      .filter(f => (cat.cuenta ? cat.cuenta(f) : true))
+      .sort((a, b) => cat.valor(b) - cat.valor(a))
+      .slice(0, 3);
+    if (!top.length) return '';
+    return `
+      <div class="jugada">
+        <strong>${cat.emoji} ${cat.titulo}</strong>
+        ${top.map((f, k) => `
+          <div class="fila-top">
+            <span>${medallas[k]} ${esc(f.nombre)}</span>
+            <span class="suave">${cat.texto(f)}</span>
+          </div>`).join('')}
+      </div>`;
+  }).join('');
+
+  // Ficha de cada jugador
+  const htmlFichas = fichas.map(f => `
+    <details class="ficha">
+      <summary><strong>${esc(f.nombre)}</strong>
+        <span class="suave">${f.victorias} victoria${f.victorias === 1 ? '' : 's'} · ${f.partidas} partida${f.partidas === 1 ? '' : 's'}</span>
+      </summary>
+      <ul class="lista">
+        <li><span>Victorias</span><span>${f.victorias} (${pct(f.pctVictorias)})</span></li>
+        <li><span>Podios</span><span>${f.podios}</span></li>
+        <li><span>Puntos totales</span><span>${f.puntos}</span></li>
+        <li><span>Media por partida</span><span>${redondear(f.mediaPuntos)}</span></li>
+        <li><span>Mejor partida</span><span>${f.mejorPartida}</span></li>
+        <li><span>Rondas acertadas</span><span>${f.aciertos}/${f.rondas} (${pct(f.pctAciertos)})</span></li>
+        <li><span>Mejor racha</span><span>${f.mejorRacha} seguidas</span></li>
+        <li><span>Mejor / peor ronda</span><span>${conSigno(f.mejorRonda)} / ${conSigno(f.peorRonda)}</span></li>
+        <li><span>Subastas ganadas / cumplidas</span><span>${f.subastas} / ${f.subastasCumplidas}</span></li>
+        <li><span>Veces ×2</span><span>${f.dobles}</span></li>
+        <li><span>Pidió 0 / lo acertó</span><span>${f.cerosPedidos} / ${f.cerosAcertados}</span></li>
+        <li><span>Rondas en negativo</span><span>${f.batacazos}</span></li>
+        <li><span>Veces último</span><span>${f.ultimos}</span></li>
+      </ul>
+    </details>`).join('');
+
+  // Histórico de partidas terminadas, la más reciente arriba
+  const htmlHistorico = [...terminadas].sort((a, b) => b.fecha - a.fecha).map(p => {
+    const t = totales(p);
+    const max = Math.max(...t);
+    const ganadores = p.jugadores.filter((_, i) => t[i] === max);
+    return `
+      <li class="partida-item" data-abrir="${p.id}">
+        <div class="info">
+          <strong>🏆 ${ganadores.map(esc).join(' y ')} (${max})</strong><br>
+          <span class="suave">${formatearFecha(p.fecha)} · ${p.jugadores.length} jugadores · ${p.rondas.length} rondas</span>
+        </div>
+        <span class="suave">›</span>
+      </li>`;
+  }).join('');
+
+  app.innerHTML = `
+    <div class="cabecera">
+      <h1>📊 Estadísticas</h1>
+      <button class="btn-texto" id="btn-inicio">Inicio</button>
+    </div>
+
+    ${!terminadas.length ? `
+      <div class="tarjeta suave centro">
+        Todavía no hay partidas terminadas. Las estadísticas salen de las partidas que acabéis.
+      </div>` : `
+      <div class="tarjeta">
+        <h2>¿Quién es el mejor en…?</h2>
+        <p class="suave" style="margin-top:-6px">${terminadas.length} partida${terminadas.length === 1 ? '' : 's'} terminada${terminadas.length === 1 ? '' : 's'}</p>
+        ${htmlCategorias}
+      </div>
+
+      <div class="tarjeta">
+        <h2>Fichas de jugadores</h2>
+        <p class="suave" style="margin-top:-6px">Toca un nombre para ver todo.</p>
+        ${htmlFichas}
+      </div>
+
+      <div class="tarjeta">
+        <h2>Histórico de partidas</h2>
+        <ul class="lista">${htmlHistorico}</ul>
+      </div>`}
+
+    <div class="tarjeta">
+      <h2>💾 Copia de seguridad</h2>
+      <p class="suave">${window.nube?.grupo
+        ? 'Las partidas ya se guardan en la nube. Aun así, puedes descargar una copia en un archivo.'
+        : 'Las partidas solo están en este móvil. Si borras los datos del navegador, se pierden. Guarda una copia de vez en cuando, o conecta la nube desde el inicio.'}</p>
+      <div class="fila-botones">
+        <button class="btn-secundario" id="btn-exportar">Descargar copia</button>
+        <button class="btn-secundario" id="btn-importar">Cargar copia</button>
+      </div>
+      <input type="file" id="archivo-copia" accept=".json,application/json" hidden>
+    </div>
+  `;
+
+  document.getElementById('btn-inicio').onclick = () => ir('inicio');
+
+  app.querySelectorAll('[data-abrir]').forEach(el => {
+    el.onclick = () => ir('resumen', el.dataset.abrir);
+  });
+
+  document.getElementById('btn-exportar').onclick = exportarCopia;
+  const archivo = document.getElementById('archivo-copia');
+  document.getElementById('btn-importar').onclick = () => archivo.click();
+  archivo.onchange = () => {
+    if (archivo.files[0]) importarCopia(archivo.files[0]);
+  };
+}
+
+// Descarga un archivo .json con todas las partidas y los habituales
+function exportarCopia() {
+  const datos = {
+    app: 'pocha',
+    version: 1,
+    fecha: Date.now(),
+    partidas: cargarPartidas(),
+    jugadores: cargarHabituales()
+  };
+  const blob = new Blob([JSON.stringify(datos)], { type: 'application/json' });
+  const enlace = document.createElement('a');
+  enlace.href = URL.createObjectURL(blob);
+  enlace.download = `pocha-copia-${new Date().toISOString().slice(0, 10)}.json`;
+  enlace.click();
+  URL.revokeObjectURL(enlace.href);
+}
+
+// Lee una copia y la MEZCLA con lo que ya hay (no borra nada).
+// Si una partida está en los dos sitios, se queda la de la copia.
+function importarCopia(file) {
+  const lector = new FileReader();
+  lector.onload = () => {
+    try {
+      const datos = JSON.parse(lector.result);
+      if (datos.app !== 'pocha' || !Array.isArray(datos.partidas)) throw new Error();
+
+      const actuales = cargarPartidas();
+      const idsCopia = new Set(datos.partidas.map(p => p.id));
+      const nuevas = datos.partidas.filter(p => !actuales.some(a => a.id === p.id)).length;
+      const mezcla = [...datos.partidas, ...actuales.filter(p => !idsCopia.has(p.id))]
+        .sort((a, b) => b.fecha - a.fecha);
+
+      guardarPartidas(mezcla);
+      window.nube?.subirVarias(datos.partidas);
+      recordarJugadores(datos.jugadores || []);
+      alert(`Copia cargada: ${nuevas} partida(s) nueva(s).`);
+      pintar();
+    } catch {
+      alert('Ese archivo no es una copia válida de la Pocha.');
+    }
+  };
+  lector.readAsText(file);
+}
+
+
+/* ============================================================
+   4f. PANTALLA NUBE: compartir partidas entre móviles (Firebase)
+   La lógica de Firebase está en nube.js; aquí solo la pantalla.
+   ============================================================ */
+
+function textoEstadoNube() {
+  if (!window.nube) return '☁️ Nube: no disponible';
+  return {
+    'sin-grupo': '☁️ Compartir entre móviles',
+    'conectando': '☁️ Nube: conectando…',
+    'conectado': '☁️ Nube: sincronizado ✓',
+    'sin-conexion': '☁️ Nube: sin internet (se subirá luego)',
+    'error': '☁️ Nube: error, toca para ver'
+  }[window.nube.estado];
+}
+
+function pintarNube() {
+  const nube = window.nube;
+
+  let cuerpo;
+  if (!nube) {
+    cuerpo = `
+      <div class="tarjeta">
+        <p>No se ha podido cargar la conexión con la nube (¿sin internet al abrir la app?).
+          La app funciona igual, guardando en este móvil.</p>
+        <button class="btn-secundario" onclick="location.reload()">Reintentar</button>
+      </div>`;
+  } else if (!nube.grupo) {
+    cuerpo = `
+      <div class="tarjeta">
+        <h2>¿Qué es esto?</h2>
+        <p>Si conectáis varios móviles al mismo <strong>grupo</strong>, todos veis las mismas
+          partidas, estadísticas y jugadores habituales. Y si uno apunta la partida, los demás ven el marcador en directo.</p>
+        <p class="suave">Las partidas que ya tienes en este móvil se subirán al grupo.</p>
+      </div>
+      <div class="tarjeta">
+        <h2>Crear grupo de la familia</h2>
+        <p class="suave">Hazlo solo en UN móvil. Luego pasa el código a los demás.</p>
+        <button class="btn-principal" id="btn-crear-grupo">Crear grupo nuevo</button>
+      </div>
+      <div class="tarjeta">
+        <h2>Unirme con un código</h2>
+        <input type="text" id="codigo" placeholder="pocha-xxxx-xxxx-xxxx" autocomplete="off" autocapitalize="none">
+        <div style="height:10px"></div>
+        <button class="btn-secundario" id="btn-unirme" style="width:100%">Unirme al grupo</button>
+      </div>`;
+  } else {
+    cuerpo = `
+      <div class="tarjeta">
+        <h2>${textoEstadoNube()}</h2>
+        <p class="suave">Código del grupo (pásalo a la familia para que se unan):</p>
+        <div class="codigo-grupo">${esc(nube.grupo)}</div>
+        <div class="fila-botones">
+          <button class="btn-secundario" id="btn-copiar">📋 Copiar código</button>
+          <button class="btn-secundario" id="btn-compartir">📤 Enviar</button>
+        </div>
+        <p class="suave" style="margin-top:12px">⚠️ Quien tenga este código puede ver y cambiar las partidas.
+          Pásalo solo a la familia.</p>
+      </div>
+      <div class="tarjeta">
+        <h2>Este móvil</h2>
+        <p class="suave">Si desconectas, las partidas se quedan guardadas aquí, pero dejan de sincronizarse.</p>
+        <button class="btn-peligro" id="btn-desconectar" style="width:100%">Desconectar este móvil</button>
+      </div>`;
+  }
+
+  app.innerHTML = `
+    <div class="cabecera">
+      <h1>☁️ Nube</h1>
+      <button class="btn-texto" id="btn-inicio">Inicio</button>
+    </div>
+    ${cuerpo}
+  `;
+
+  document.getElementById('btn-inicio').onclick = () => ir('inicio');
+  if (!nube) return;
+
+  const conectarCon = async (codigo, boton) => {
+    boton.disabled = true;
+    boton.textContent = 'Conectando…';
+    try {
+      await nube.conectar(codigo);
+      pintar();
+    } catch (error) {
+      alert('No se ha podido conectar: ' + (error.message || error) +
+        '\n\nComprueba que tienes internet y que el código está bien escrito.');
+      pintar();
+    }
+  };
+
+  const crear = document.getElementById('btn-crear-grupo');
+  if (crear) crear.onclick = () => conectarCon(nube.generarCodigo(), crear);
+
+  const unirme = document.getElementById('btn-unirme');
+  if (unirme) unirme.onclick = () => conectarCon(document.getElementById('codigo').value, unirme);
+
+  const copiar = document.getElementById('btn-copiar');
+  if (copiar) copiar.onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(nube.grupo);
+      copiar.textContent = '✓ Copiado';
+    } catch {
+      prompt('Copia el código:', nube.grupo);
+    }
+  };
+
+  const compartir = document.getElementById('btn-compartir');
+  if (compartir) compartir.onclick = () => {
+    const texto = `Únete a la Pocha 🃏\n1. Abre ${location.origin}${location.pathname}\n` +
+                  `2. Toca «Compartir entre móviles» → «Unirme con un código»\n3. Código: ${nube.grupo}`;
+    if (navigator.share) navigator.share({ text: texto }).catch(() => {});
+    else prompt('Copia este mensaje:', texto);
+  };
+
+  const desconectar = document.getElementById('btn-desconectar');
+  if (desconectar) desconectar.onclick = () => {
+    if (confirm('¿Desconectar este móvil del grupo? Las partidas se quedan en el móvil.')) {
+      nube.desconectar();
+      pintar();
+    }
+  };
+}
+
+// nube.js llama a esto cuando llegan cambios de otro móvil.
+// No repintamos en "Nueva partida" para no borrar lo que estás escribiendo.
+window.pochaRepintar = () => {
+  if (estado.pantalla !== 'nueva') pintar();
+};
+// ...y a esto cuando cambia el estado de la conexión
+window.pochaNubeCambio = () => {
+  if (estado.pantalla === 'inicio' || estado.pantalla === 'nube') pintar();
+};
 
 
 /* ============================================================
